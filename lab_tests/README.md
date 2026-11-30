@@ -55,3 +55,22 @@ Combines Lab 2's 3D surface normal with **LSD vertical-line gravity refinement**
 & $PY lab_tests\lab03_3d_quad_projection.py --source 1
 ```
 - **Controls:** Left-click to stick poster, `SPACE` to freeze/unfreeze, `+`/`-` to resize, `[`/`]` to rotate yaw on ground surfaces, `C` to clear, `Q`/`ESC` to quit.
+
+---
+
+## Lab 4 — Zero-Jitter 3D Wall, Column & Ground Lock Tracker + Editor
+Supports both **1-click Depth Anything V2 + LSD Edge-Snap** AND a manual **4-Corner Column/Wall Plane Cage (`M`)** with magnetic LSD edge/intersection snap. Tracks at **30–60 FPS** via always-on LK catch-up + 8-DOF `USAC_MAGSAC` homography + stationary **deadband** + **One-Euro corner filtering**, backed by a **Multi-Angle Keyframe Bank (up to 4 keyframes)** and **sub-pixel ECC refinement** on re-lock.
+
+```powershell
+# Automated 6-check verification (deadband, 8-DOF pan, hide, relock+ECC, cage, 3D drag/resize)
+& $PY lab_tests\lab04_wall_lock_tracker.py --self-test
+
+# Live camera (Phone Link = 1, Webcam = 0)
+& $PY lab_tests\lab04_wall_lock_tracker.py --source 1
+```
+- **What to test:**
+  1. Press **`M`** to freeze and click 4 corners on an angled column/wall (magnetic yellow snap ring locks to LSD edges/intersections!).
+  2. **Drag** inside the poster to slide it in 3D along the column/wall; **drag any yellow corner handle** to resize it in 3D.
+  3. Press **`S`** and click any wall/column edge to snap the poster's rotation dead-on parallel to that line.
+  4. Rotate away and back — the multi-keyframe + ECC relocalizer locks cleanly back onto the exact spot.
+- **Controls:** `M` 4-corner column cage, `S` snap to clicked line, Drag body/corners to move/resize, `I/J/K/L` fine 3D nudge, `[`/`]` rotate in-plane, `+`/`-` resize, `SPACE` freeze, `D` debug overlay, `E` Edge-Snap ON/OFF, `U` undo, `C` clear all, `Q`/`ESC` quit/cancel.
