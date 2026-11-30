@@ -1,12 +1,19 @@
-# Nested cloned repository (managed by its own .git)
-Virtual_Ad_Visualizer_using_mobile_app/
-
 # Auto-downloaded ONNX models & test snapshots
 lab_tests/models/
 lab_tests/snapshots/
 
 # Python caches & virtual environments
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
 venv/
+
+# IDE & editor configs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime anchor data
+anchor_data/
