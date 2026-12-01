@@ -51,11 +51,14 @@ class CricketAdEngine:
         self.ad_index = (self.ad_index + 1) % len(self.ads)
         self.last_rotation_time = time.time()
 
-    def _composite_single_into(self, clean_source_frame, canvas_frame, dst_corners, ad_offset=0):
+    def _composite_single_into(self, clean_source_frame, canvas_frame, dst_corners, ad_offset=0, opacity=1.0):
         """
         Composites one poster onto `canvas_frame`, sampling real wall lighting and person
         occlusion from `clean_source_frame` so adjacent posters never pollute color sampling.
         """
+        opacity = float(np.clip(opacity, 0.0, 1.0))
+        if opacity <= 0.01:
+            return
         fh, fw = clean_source_frame.shape[:2]
         dst_corners = np.asarray(dst_corners, dtype=np.float32).reshape(4, 2)
 
@@ -136,7 +139,7 @@ class CricketAdEngine:
                     final_mask = cv2.bitwise_and(ad_mask, cv2.bitwise_not(fg_inside))
 
         soft_mask = cv2.GaussianBlur(final_mask, (3, 3), 0).astype(np.float32) / 255.0
-        alpha_3ch = soft_mask[:, :, None]
+        alpha_3ch = (soft_mask * opacity)[:, :, None]
 
         canvas_roi = canvas_frame[y1:y2, x1:x2]
         blended = (
@@ -145,10 +148,10 @@ class CricketAdEngine:
         ).astype(np.uint8)
         canvas_frame[y1:y2, x1:x2] = blended
 
-    def render_cricket_ad(self, frame, tracked_corners, ad_offset=0):
+    def render_cricket_ad(self, frame, tracked_corners, ad_offset=0, opacity=1.0):
         """Renders a single poster onto a copy of `frame`."""
         canvas = frame.copy()
-        self._composite_single_into(frame, canvas, tracked_corners, ad_offset=ad_offset)
+        self._composite_single_into(frame, canvas, tracked_corners, ad_offset=ad_offset, opacity=opacity)
         return canvas
 
     def render_multiple_ads(self, frame, visible_posters):
@@ -159,6 +162,7 @@ class CricketAdEngine:
             return frame
 
         canvas = frame.copy()
-        for spot_id, corners, ad_offset in visible_posters:
-            self._composite_single_into(frame, canvas, corners, ad_offset=ad_offset)
+        for item in visible_posters:
+            spot_id, corners, ad_offset, opacity = item if len(item) == 4 else (*item, 1.0)
+            self._composite_single_into(frame, canvas, corners, ad_offset=ad_offset, opacity=opacity)
         return canvas
