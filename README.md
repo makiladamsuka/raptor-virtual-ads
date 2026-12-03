@@ -54,118 +54,143 @@ Raptor bridges the gap between grassroots sports media and local businesses by a
 
 ---
 
-## 🏏 Virtual Ad Visualizer (Mobile & Broadcast Engine)
+## 🏏 Unified Virtual Ad Visualizer (`main.py`)
 
-This repository includes the complete live interactive visualizer (`main.py` and `src/`), bringing broadcast-grade virtual pitch and wall advertising directly to standard webcams and mobile smartphone cameras.
+`main.py` is now the single unified entry point combining **Lab 4's Zero-Jitter 3D Wall, Column & Ground Lock Tracker** (`lab_tests/lab04_wall_lock_tracker.py`) with the **Broadcast Ad Engine** (`src/cricket_ad_engine.py`) and built-in **DroidCam** connection handling.
 
-### The 4 Pillars Implemented (from Raptor Architecture):
+### What Happens Now When You Run `python main.py`
 
-| Feature | Broadcast Technique | How It Works in Visualizer |
+1. **Connects to Your Camera (DroidCam or Webcam):**
+   - Prompts for your DroidCam Wi-Fi IP or USB/webcam index if no argument is passed (or accepts a shorthand IP like `192.168.1.50`, full URL, or device index directly).
+   - Enables low-latency frame buffering (`CAP_PROP_BUFFERSIZE = 1`) and automatically retries DroidCam's `/mjpegfeed` endpoint if `/video` fails.
+2. **Loads Depth Anything V2 (ONNX) + Sponsor Playlist (`assets/`):**
+   - Loads `lab_tests/models/depth_anything_v2_small.onnx` (auto-downloaded on first run) for one-shot 3D surface estimation.
+   - Loads all `.png` / `.jpg` sponsor banners from `assets/` into `CricketAdEngine` for automatic 8-second rotation across anchored spots.
+3. **Places Ads in True 3D (Two Placement Workflows):**
+   - **1-Click 3D Lock:** Left-click any angled wall, column, or ground/floor. Depth Anything V2 + RANSAC plane fitting + LSD vertical-edge snapping estimates the 3D surface normal and projects the sponsor banner with true perspective foreshortening.
+   - **4-Corner Plane Cage (`M`):** Freezes the frame and snaps 4 clicked corners magnetically onto detected LSD lines/intersections—ideal for narrow columns, perimeter boards, or sharp architectural edges.
+4. **Tracks Zero-Jitter at 30–60 FPS & Auto-Relocks When You Look Away and Return:**
+   - Uses always-on **Forward-Backward Pyramidal Lucas-Kanade Optical Flow** + **8-DOF `USAC_MAGSAC` Homography** + **Stationary Deadband** (`< 0.35 px` for zero shimmer when still) + **One-Euro corner filtering**.
+   - Automatically **hides** ads when the camera pans away and smoothly **fades them back in** on relock using a **Multi-Angle Keyframe Bank (up to 4 keyframes per anchor)** + **sub-pixel ECC refinement**.
+5. **Interactive 3D Plane Editing + Broadcast Realism:**
+   - Drag inside any ad to slide it in 3D along its surface; drag yellow corner handles (or scroll mouse wheel) to resize; press `S` to snap orientation parallel to any clicked LSD edge; press `D` to hide editor handles for a clean broadcast feed.
+   - Every visible ad is composited through `CricketAdEngine` with **CIELAB $L^*$ lighting & shadow matching**, optional **foreground/person occlusion**, and **automatic sponsor rotation**.
+
+### Core Pillars Implemented
+
+| Feature | Technique | How It Works Now |
 | :--- | :--- | :--- |
-| **1. 3D Perspective Projection** | Section 3: Homography Transfer | Calculates $H = \text{cv2.findHomography}()$ so the ad adheres flatly to the wall or field with true perspective foreshortening. |
-| **2. Player / Person Occlusion** | Section 5: Adaptive Chroma-Key | When a person walks or holds their hand/arm in front of the surface, **they stay in front of the ad** (the ad doesn't draw over them!). |
-| **3. Lighting & Shadow Integration** | Section 4: CIELAB $L^*$ Match | The virtual ad samples real-world surface luminance. If a shadow is cast on the wall/ground, it naturally falls on the virtual ad. |
-| **4. Dynamic Sponsor Rotation** | Section 7: Rotating Ad Playlist | Auto-rotates sponsor ads every 8 seconds (or press `N` to switch), just like sponsor transitions during match overs. |
+| **1. 3D Wall/Ground Placement** | Depth Anything V2 (ONNX) + RANSAC + LSD | 1-click 3D surface normal & edge-snapped perspective quad, plus `[M]` 4-corner magnetic cage for columns/boards. |
+| **2. Zero-Jitter Lock & Relock** | LK Flow + 8-DOF `USAC_MAGSAC` + Keyframes + ECC | Smooth 30–60 FPS tracking, `< 0.35 px` still deadband, One-Euro smoothing, auto-hide when looking away, smooth fade-in on return. |
+| **3. Lighting & Shadow Match** | CIELAB $L^*$ Luminance Transfer | Samples real-world surface luminance so natural shadows fall across the virtual ad while keeping sponsor colors readable (`[B]` to toggle). |
+| **4. Player / Person Occlusion** | Adaptive Foreground Chroma Masking | Keeps people/hands walking in front of the wall or field in front of the virtual ad (`[O]` to toggle). |
+| **5. Dynamic Sponsor Rotation** | Rotating Multi-Spot Playlist | Auto-rotates sponsor banners from `assets/` every 8 seconds across all placed spots (`[N]` to switch immediately). |
 
----
-
-## 📌 Spatial Anchor & Relocalization (Auto Show When Looking at Spot)
-
-Implements **Sections 2 & 3 of the Raptor Broadcast Architecture** (`ORB + CLAHE + USAC_MAGSAC + Lucas-Kanade Optical Flow + One-Euro Filter`):
-
-```
- 1. Select Wall Spot ONCE               2. Point Camera Away             3. Return to That Wall Spot
- ┌───────────────────────────┐          ┌───────────────────────────┐    ┌───────────────────────────┐
- │ [Door]   P1───P2  [Switch]│          │                           │    │  [Door]  ┌─────┐ [Switch] │
- │          │     │          │   ───>   │   (Poster Automatically   │ ─> │          │ AD  │          │
- │          P4───P3          │          │         HIDDEN)           │    │          └─────┘          │
- └───────────────────────────┘          └───────────────────────────┘    └───────────────────────────┘
- Saves Reference Wall + 4 Corners        No false screen-stuck overlay    Recognizes landmarks & locks!
-```
-
-### Key Capabilities:
-1. **Reference Anchor (`anchor_data/`)**: When you anchor a spot, the engine freezes the frame so points align cleanly, then saves the **Reference image** and coordinates.
-2. **Automatic Hide When Pointing Away**: When you pan away from that physical spot, the poster **automatically disappears** instead of staying stuck on screen.
-3. **Automatic Re-Detection Every Time You Return**: A background thread matches live camera frames against saved reference anchors using `CLAHE + Multi-Scale ORB + USAC_MAGSAC` Homography + gradient structural verification. The instant your camera sees that spot again, it recovers the exact 3D perspective angle and automatically displays the ad.
-4. **60 FPS Optical Flow + One-Euro Stabilization**: Forward-backward `Pyramidal Lucas-Kanade Optical Flow` tracks pan/tilt/zoom smoothly while rejecting moving hands/people, and a `One-Euro Filter` removes hand-shake jitter.
-5. **Multi-Place Anchoring (Zero-Rotation)**: Left-click multiple places across surfaces. Tracks exact 3D position `(cx, cy)` across pan/tilt/zoom and 30°+ camera angles while keeping posters strictly upright (`0.00°` rotation, `90.00°` corners).
+*(The previous 2D zero-rotation multi-place tracker from `src/wall_anchor_tracker.py` is still preserved as an optional `--mode 2d` fallback.)*
 
 ---
 
 ## 📱 Mobile Camera Setup (DroidCam)
 
-Connect your smartphone camera to your laptop and stream the video feed into Python/OpenCV:
-
-### 📋 Prerequisites
-1. **Python 3.8+** installed on your laptop.
-2. Required Python libraries:
+### Prerequisites
+1. **Python 3.9+** installed on your laptop.
+2. Required Python packages:
    ```bash
-   pip install opencv-python numpy
+   pip install opencv-python numpy onnxruntime
    ```
 3. A smartphone (Android or iOS) with the **DroidCam** app installed from Google Play or Apple App Store.
 
-### 🚀 Connection Methods
+### Connection Methods
 
-#### Method 1: Direct Wi-Fi Stream (Recommended — No Laptop Client Required)
-1. Connect your **phone** and **laptop** to the **same Wi-Fi network** (or connect your laptop to your phone's Wi-Fi hotspot).
-2. Open the **DroidCam** app on your phone.
-3. Note the connection details displayed:
-   - **WiFi IP**: `http://<PHONE_IP>` (e.g., `192.168.1.15`)
-   - **DroidCam Port**: `4747` (default)
-4. Your video stream endpoint will be:
-   ```text
-   http://<PHONE_IP>:4747/video
+#### Method 1: Direct Wi-Fi Stream (Quickest — No PC Client Required)
+1. Connect your **phone** and **laptop** to the **same Wi-Fi network** (or your phone's hotspot).
+2. Open **DroidCam** on your phone and note the **WiFi IP** (e.g., `192.168.1.50`) and **Port** (`4747`).
+3. Run `main.py` with just the IP or the full stream URL:
+   ```bash
+   python main.py 192.168.1.50
+   # or
+   python main.py "http://192.168.1.50:4747/video"
    ```
 
-#### Method 2: DroidCam Windows Client (Virtual Webcam & USB)
-1. **Install DroidCam Client for PC** from [dev47apps.com](https://www.dev47apps.com/).
-2. **Connect via Wi-Fi**: Open DroidCam on phone and PC, enter Device IP & Port, and click **Start**.
-3. **Connect via USB (Low Latency / Offline)**: Enable **USB Debugging** in Android Developer Options, connect USB cable, select USB mode in DroidCam PC Client, and click **Start**.
+#### Method 2: DroidCam Windows Client (Best for Low Latency via USB)
+1. Install **DroidCam Client for PC** from [dev47apps.com](https://www.dev47apps.com/).
+2. Enable **USB Debugging** on Android, connect via USB cable, select USB mode in DroidCam PC Client, and click **Start**.
+3. Run `main.py` using the virtual webcam index (`1` or `2`; `0` is usually your built-in laptop webcam):
+   ```bash
+   python main.py 1
+   ```
 
 ---
 
 ## 🚀 Running the Visualizer
 
 ```bash
-# Using DroidCam Wi-Fi stream:
+# Interactive menu (prompts for DroidCam Wi-Fi IP or USB/webcam index):
+python main.py
+
+# DroidCam Wi-Fi (shorthand IP automatically expands to http://<IP>:4747/video):
+python main.py 192.168.1.50
+
+# DroidCam Wi-Fi (full URL):
 python main.py "http://<PHONE_IP>:4747/video"
 
-# Using USB or laptop webcam:
-python main.py 0
+# DroidCam USB Client or laptop webcam:
+python main.py 1
+
+# Optional: run the legacy 2D zero-rotation tracker instead of Lab 4 3D:
+python main.py --source 1 --mode 2d
 ```
-*(Or simply run `python main.py` and follow the prompt).*
 
-### Controls:
-- **Left Mouse Click**: Stick a new poster at that surface position (click as many places as you want!).
-- **Right Mouse Click** (on a poster) or **`U`**: Remove that poster (or undo last placed poster).
-- **`P`** or **`SPACE`**: Hide/Show the green placement cursor box for clean broadcast view.
-- **`C`** or **`R`**: Clear **all** saved places to start fresh.
-- **Mouse Scroll Wheel** or **`+` / `-`**: Resize posters larger or smaller.
-- **`N`**: Rotate all placed spots to the next sponsor ad.
-- **`O`**: Toggle Person Occlusion ON/OFF.
-- **`L`**: Toggle Real-World Lighting & Shadows ON/OFF.
-- **`Q`** or **`ESC`**: Quit the visualizer.
+### Optional CLI Flags
+- `--source`: Camera index (`0`, `1`) or DroidCam URL/IP (alternative to positional argument).
+- `--mode {3d,2d}`: `3d` (default, Lab 4 3D Wall/Column/Ground Lock) or `2d` (legacy zero-rotation tracker).
+- `--assets`: Folder containing sponsor banners (default: `assets`).
+- `--input-size`: Depth Anything V2 ONNX input resolution (default: `392`).
+- `--deadband`: Stationary LK deadband in pixels (default: `0.35`).
+- `--patch-radius`: RANSAC plane-fit patch radius in pixels (default: `45`).
+- `--model`: Custom path to `depth_anything_v2_small.onnx`.
 
-### Customizing the Ads:
-Drop any `.png` or `.jpg` banners into [`assets/`](assets/) and the engine will automatically rotate through them on anchored spots.
+### Controls (Default 3D Mode)
+- **Left-Click** (empty surface): Place a new 3D-locked sponsor ad (Depth Anything V2 + LSD edge-snap).
+- **Drag Ad Body / Yellow Corner Handles**: Slide an existing ad along its 3D plane or resize it in 3D.
+- **Right-Click** (on an ad) or **`U` / `Backspace`**: Remove that ad (or undo last ad).
+- **`M`**: Enter **4-Corner Column/Wall Cage** mode (freezes frame + magnetic LSD edge/intersection snap; click 4 corners).
+- **`S`**: Snap selected ad's orientation dead-on parallel to any clicked LSD edge.
+- **Mouse Scroll Wheel** or **`+` / `-`**: Resize selected ad.
+- **`[` / `]`**: Rotate selected ad in-plane (yaw).
+- **`I / J / K / L`**: Fine 3D nudge along the surface plane.
+- **`N`**: Switch to the next sponsor banner from `assets/`.
+- **`O`**: Toggle Person / Foreground Occlusion ON/OFF.
+- **`B`**: Toggle CIELAB Wall Lighting & Shadow Match ON/OFF.
+- **`D`**: Toggle editor handles, cage & debug overlay (turn OFF for a clean broadcast view).
+- **`E`**: Toggle LSD Edge-Snap ON/OFF for 1-click placement.
+- **`SPACE`**: Freeze / unfreeze live video frame.
+- **`C`**: Clear all placed anchors.
+- **`Q` / `ESC`**: Cancel active edit mode (`M` / `S`) or quit.
+
+### Customizing Sponsor Ads
+Drop any `.png`, `.jpg`, or `.jpeg` banners into [`assets/`](assets/) and `CricketAdEngine` will automatically load and rotate through them across all locked surfaces.
 
 ---
 
-## 🧪 Testing the Camera Feed
+## 🧪 Testing & Standalone Labs
 
-A camera test script [`tests/test_camera.py`](tests/test_camera.py) is included:
-
+### Camera Connectivity Check
 ```bash
-# Interactive mode:
-python tests/test_camera.py
-
-# Direct stream URL:
+# Quick camera test:
 python tests/test_camera.py "http://<PHONE_IP>:4747/video"
 
-# Device index:
-python tests/test_camera.py 0
+# Camera FPS + approximate intrinsics K check (Lab 0):
+python lab_tests/lab00_camera_check.py --source "http://<PHONE_IP>:4747/video"
 ```
-Press **`q`** on the video display window to exit.
+
+### Standalone 3D R&D Labs (`lab_tests/`)
+Each stage of the 3D pipeline can also be tested independently—see [`lab_tests/README.md`](lab_tests/README.md) for full details:
+- `lab00_camera_check.py`: Camera feed, FPS & approximate pinhole intrinsics `K`.
+- `lab01_depth_anything_v2.py`: Live RGB vs. Depth Anything V2 (ONNX) disparity map.
+- `lab02_3d_plane_normal.py`: 1-click 3D RANSAC plane fitting, surface normal & `WALL`/`GROUND` classification.
+- `lab03_3d_quad_projection.py`: LSD vertical-line gravity refinement + 3D perspective quad projection.
+- `lab04_wall_lock_tracker.py`: Zero-jitter 3D wall/column/ground lock tracker + interactive plane editor (integrated into `main.py`).
 
 ---
 
@@ -173,23 +198,25 @@ Press **`q`** on the video display window to exit.
 
 | Issue | Cause | Solution |
 | :--- | :--- | :--- |
-| **`Could not open camera source` (Wi-Fi)** | Devices on different networks or firewall block | Ensure phone and PC are on the same Wi-Fi subnet or mobile hotspot. Allow port `4747` through Windows Defender Firewall. |
-| **Lag / High Latency on Wi-Fi** | Network congestion or 2.4 GHz interference | Use 5 GHz Wi-Fi, phone hotspot, or **Method 2 (USB Debugging)**. |
+| **`Could not open camera source` (Wi-Fi)** | Devices on different networks or firewall block | Ensure phone and PC are on the same Wi-Fi subnet or mobile hotspot. Allow port `4747` through Windows Defender Firewall. `main.py` automatically tries `/mjpegfeed` if `/video` fails. |
+| **Lag / High Latency on Wi-Fi** | Network congestion or 2.4 GHz interference | Use 5 GHz Wi-Fi, phone hotspot, or **Method 2 (USB Debugging)**. Set DroidCam resolution to 720p (`1280x720`). |
 | **Black screen or wrong camera index** | OpenCV picked built-in laptop webcam | Try index `1`, `2`, or `3` instead of `0`. |
+| **Slow first startup in 3D mode** | ONNX model downloading | On first run, `depth_anything_v2_small.onnx` (~99 MB) downloads automatically into `lab_tests/models/`. Subsequent runs start immediately. |
 | **Stream drops when phone sleeps** | Background app battery restrictions | Keep DroidCam app in foreground, or disable battery optimization for DroidCam. |
 
 ---
 
 ## 📂 Repository Structure
 
-- [`src/`](src/): Core visualizer engine modules:
-  - `cricket_ad_engine.py`: Dynamic ad loader, alpha blending, CIELAB lighting match, and occlusion.
-  - `homography_warper.py`: Perspective transformations and warp matrix operations.
-  - `plane_detector.py`: Surface plane segmentation and boundary identification.
-  - `wall_anchor_tracker.py`: Feature relocalization (ORB + USAC_MAGSAC + Lucas-Kanade + One-Euro).
-  - `wall_pinner.py`: Interactive placement and coordinate transform handling.
-- [`assets/`](assets/): Sponsor banners and sample posters for ad projection.
-- [`docs/`](docs/): Architecture design, technical stack specifications, and SpiritX 2.0 details.
-- [`lab_tests/`](lab_tests/): Standalone R&D labs (Depth Anything V2 ONNX, 3D plane normals, LSD edge snapping).
-- [`tests/`](tests/): Camera connectivity and stream diagnostics.
-- [`main.py`](main.py): Application entry point for live virtual ad projection.
+- [`main.py`](main.py): Unified application entry point combining Lab 4's 3D lock tracker, `CricketAdEngine`, DroidCam setup, and optional `--mode 2d` fallback.
+- [`lab_tests/`](lab_tests/): 3D perception & tracking modules and standalone R&D labs:
+  - `lab04_wall_lock_tracker.py`: Zero-jitter 3D wall/column/ground lock tracker, 4-corner cage, 3D editor, multi-keyframe bank & ECC relock.
+  - `lab00_camera_check.py` – `lab03_3d_quad_projection.py`: Intrinsics `K`, Depth Anything V2 ONNX wrapper, 3D plane normals & LSD projection.
+  - `models/`: Cached `depth_anything_v2_small.onnx` weights.
+- [`src/`](src/): Broadcast ad compositing & legacy 2D tracking modules:
+  - `cricket_ad_engine.py`: Rotating sponsor ad loader, opacity-aware alpha blending, CIELAB lighting/shadow match, and foreground occlusion.
+  - `wall_anchor_tracker.py`: Legacy 2D zero-rotation multi-place tracker (`--mode 2d`).
+  - `homography_warper.py`, `plane_detector.py`, `wall_pinner.py`: Supporting geometry and pinning utilities.
+- [`assets/`](assets/): Sponsor banners (`ad_sponsor1.png`–`ad_sponsor3.png`, `sample_poster.png`) rotated on locked spots.
+- [`docs/`](docs/): Architecture design (`ARCHITECTURE_AND_DESIGN.md`), tech stack (`TECH_STACK.md`), and SpiritX 2.0 delegate booklet.
+- [`tests/`](tests/): Camera connectivity and stream diagnostic script (`test_camera.py`).
